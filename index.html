@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>کتاب‌خوان فارسی</title>
+<style>
+:root{color-scheme:light;--bg:#f4f6fb;--panel:#fff;--text:#202536;--accent:#3759c7;--muted:#667085}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Tahoma,"Vazirmatn",sans-serif}
+header{background:#263b80;color:white;padding:18px 22px}
+header h1{font-size:22px;margin:0 0 6px}header p{margin:0;font-size:13px;opacity:.9}
+main{max-width:980px;margin:22px auto;padding:0 14px;display:grid;gap:16px}
+.panel{background:var(--panel);border-radius:14px;padding:18px;box-shadow:0 3px 14px #17255412}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,.filelabel,select,input[type=range]{font:inherit}
+button,.filelabel{border:0;border-radius:9px;padding:10px 15px;background:var(--accent);color:white;cursor:pointer}
+button.secondary{background:#e8ecf8;color:#263b80}button:disabled{opacity:.45;cursor:not-allowed}
+.filelabel input{display:none}.status{color:var(--muted);font-size:13px;margin-top:10px}
+#pageText{white-space:pre-wrap;line-height:2.1;font-size:18px;min-height:180px;max-height:48vh;overflow:auto;padding:16px;background:#fbfcff;border:1px solid #e6e9f2;border-radius:10px}
+label{font-size:14px;color:var(--muted)}select{padding:8px;border:1px solid #ccd2e0;border-radius:8px;background:white;max-width:100%}
+input[type=range]{accent-color:var(--accent);width:140px}
+#pageInfo{font-size:13px;color:var(--muted);margin-right:auto}
+footer{font-size:12px;color:var(--muted);line-height:1.9}
+body.dark{--bg:#141824;--panel:#202838;--text:#edf1fa;--muted:#b3bfd2}body.dark #pageText{background:#171f2d;border-color:#39465b}body.dark select{background:#202838;color:#edf1fa;border-color:#526078}
+@media(max-width:600px){header h1{font-size:19px}.panel{padding:14px}#pageText{font-size:16px}}
+</style>
+</head>
+<body>
+<header><h1>کتاب‌خوان فارسی</h1><p>فایل PDF را باز کن و متن آن را با صدای فارسی بشنو.</p></header>
+<main>
+<section class="panel">
+  <div class="row">
+    <label class="filelabel">انتخاب فایل PDF<input id="file" type="file" accept="application/pdf"></label>
+    <button class="secondary" id="dark">حالت شب</button>
+    <span id="pageInfo">هنوز فایلی انتخاب نشده</span>
+  </div>
+  <div class="status" id="status">برای شروع، یک فایل PDF انتخاب کن.</div>
+</section>
+<section class="panel">
+  <div class="row" style="margin-bottom:12px">
+    <button id="prev" class="secondary" disabled>صفحه قبل</button>
+    <button id="next" class="secondary" disabled>صفحه بعد</button>
+    <button id="read" disabled>▶ خواندن از این صفحه</button>
+    <button id="pause" class="secondary" disabled>مکث</button>
+    <button id="resume" class="secondary" disabled>ادامه</button>
+    <button id="stop" class="secondary" disabled>توقف</button>
+  </div>
+  <div class="row" style="margin-bottom:14px">
+    <label for="voice">صدای خواندن:</label><select id="voice"><option value="">صدای فارسی پیش‌فرض دستگاه</option></select>
+    <label for="speed">سرعت:</label><input id="speed" type="range" min="0.7" max="1.5" step="0.1" value="1"><span id="speedValue">1.0×</span>
+  </div>
+  <div id="pageText">متن صفحه انتخاب‌شده در این قسمت نمایش داده می‌شود.</div>
+</section>
+<section class="panel">
+  <strong>نکته‌ها</strong>
+  <footer>
+    • این نسخه متن PDFهای متنی را استخراج می‌کند؛ اگر PDF اسکن‌شده و در واقع عکسِ صفحه‌ها باشد، برای خواندن آن به OCR نیاز است.<br>
+    • صدای فارسی به صداهای نصب‌شده روی مرورگر و سیستم‌عامل بستگی دارد. اگر صدای فارسی در فهرست نبود، ممکن است لازم باشد صدای فارسی دستگاه را فعال یا نصب کنی.<br>
+    • فایل در همین مرورگر پردازش می‌شود و به این صفحه بارگذاری نمی‌شود. برای استفاده از این نسخه به اینترنت نیاز است تا کتابخانه PDF.js بارگیری شود.
+  </footer>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+const $ = id => document.getElementById(id);
+let pdf = null, pageNo = 1, pageTexts = [], chunks = [], chunkIndex = 0, voices = [];
+const status = msg => $("status").textContent = msg;
+
+function loadVoices(){
+  voices = speechSynthesis.getVoices();
+  const select = $("voice");
+  const previous = select.value;
+  select.innerHTML = '<option value="">صدای فارسی پیش‌فرض دستگاه</option>';
+  voices.forEach((v,i)=>{
+    const opt = document.createElement("option");
+    opt.value = String(i);
+    opt.textContent = `${v.name} (${v.lang})`;
+    select.appendChild(opt);
+  });
+  const faIndex = voices.findIndex(v => /^fa([-_]|$)/i.test(v.lang));
+  if(previous) select.value = previous;
+  else if(faIndex >= 0) select.value = String(faIndex);
+}
+speechSynthesis.onvoiceschanged = loadVoices;
+loadVoices();
+
+$("file").addEventListener("change", async e=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  stopReading();
+  status("در حال باز کردن فایل و استخراج متن صفحات...");
+  try{
+    const data = await file.arrayBuffer();
+    pdf = await pdfjsLib.getDocument({data}).promise;
+    pageTexts = new Array(pdf.numPages);
+    pageNo = 1;
+    await showPage();
+    $("prev").disabled = false; $("next").disabled = false; $("read").disabled = false;
+    $("pageInfo").textContent = `صفحه ۱ از ${pdf.numPages}`;
+    status(`فایل «${file.name}» باز شد.`);
+  }catch(err){
+    console.error(err); status("باز کردن PDF ناموفق بود. لطفاً فایل سالم دیگری امتحان کن.");
+  }
+});
+
+async function extractPage(n){
+  if(pageTexts[n-1] !== undefined) return pageTexts[n-1];
+  const page = await pdf.getPage(n);
+  const content = await page.getTextContent();
+  const text = content.items.map(item=>item.str).join(" ").replace(/[ \t]+/g," ").trim();
+  pageTexts[n-1] = text;
+  return text;
+}
+async function showPage(){
+  if(!pdf) return;
+  const text = await extractPage(pageNo);
+  $("pageText").textContent = text || "از این صفحه متنی استخراج نشد. ممکن است صفحه اسکن‌شده یا تصویری باشد.";
+  $("pageInfo").textContent = `صفحه ${pageNo} از ${pdf.numPages}`;
+  $("prev").disabled = pageNo <= 1;
+  $("next").disabled = pageNo >= pdf.numPages;
+}
+$("prev").onclick = async()=>{if(pageNo>1){pageNo--;await showPage();}};
+$("next").onclick = async()=>{if(pageNo<pdf.numPages){pageNo++;await showPage();}};
+
+function splitText(text, max=220){
+  const words = text.split(/\s+/); const result=[]; let current="";
+  for(const word of words){
+    if((current+" "+word).trim().length>max && current){result.push(current);current=word;}
+    else current=(current+" "+word).trim();
+  }
+  if(current) result.push(current);
+  return result;
+}
+async function readNext(){
+  if(chunkIndex >= chunks.length){
+    if(pageNo < pdf.numPages){
+      pageNo++; await showPage();
+      const text = await extractPage(pageNo);
+      if(!text){status(`صفحه ${pageNo} متن قابل خواندن ندارد؛ برای ادامه صفحه بعد را بزن.`);return;}
+      chunks = splitText(text); chunkIndex=0; readNext();
+    }else status("خواندن کتاب به پایان رسید.");
+    return;
+  }
+  const utterance = new SpeechSynthesisUtterance(chunks[chunkIndex]);
+  utterance.lang = "fa-IR";
+  utterance.rate = Number($("speed").value);
+  const selected = $("voice").value;
+  if(selected !== "" && voices[Number(selected)]) utterance.voice = voices[Number(selected)];
+  utterance.onend = ()=>{chunkIndex++;readNext();};
+  utterance.onerror = ev=>{status("خطا در پخش صدا: "+ev.error+". پشتیبانی صدای فارسی را بررسی کن.");};
+  speechSynthesis.speak(utterance);
+}
+$("read").onclick = async()=>{
+  if(!pdf) return;
+  stopReading();
+  const text = await extractPage(pageNo);
+  if(!text){status("متنی در این صفحه پیدا نشد؛ احتمالاً صفحه اسکن‌شده است.");return;}
+  chunks=splitText(text);chunkIndex=0;status("در حال خواندن...");
+  readNext();
+};
+function stopReading(){speechSynthesis.cancel();chunks=[];chunkIndex=0;}
+$("pause").onclick=()=>speechSynthesis.pause();
+$("resume").onclick=()=>speechSynthesis.resume();
+$("stop").onclick=()=>{stopReading();status("خواندن متوقف شد.");};
+$("speed").oninput=()=>{$("speedValue").textContent=Number($("speed").value).toFixed(1)+"×";};
+$("dark").onclick=()=>document.body.classList.toggle("dark");
+</script>
+</body>
+</html>
